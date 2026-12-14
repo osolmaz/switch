@@ -8,14 +8,13 @@ function readStatus(file: CaseFile, read: ReadonlySet<number> | undefined): stri
 	return read.size >= file.units.length ? "all" : `${String(read.size)} of ${String(file.units.length)} parts`;
 }
 
-/** What the model reads for a pick: the rubric, the files and what has been read of them, and the steps so far. */
+/** What the model reads for a pick: the files and what has been read of them, and the steps so far. */
 function pickJson(judgeCase: JudgeCase, state: JudgeState, texts: JudgeDefinition["texts"]): JsonObject {
 	const read = readParts(state);
 	return {
 		process: texts.process,
 		stage: texts.gather,
 		request: judgeCase.request,
-		rubric: judgeCase.items.map((item) => ({ id: item.id, criterion: item.text })),
 		files: judgeCase.files.map((file) => ({
 			path: file.path,
 			role: file.role,
@@ -89,7 +88,9 @@ export async function view(
 	charsPerToken: number,
 ): Promise<View> {
 	const base = checking ? { request: focus.request } : pickJson(focus, state, texts);
-	const after = checking ? checkTexts(texts) : {};
+	const after = checking
+		? checkTexts(texts)
+		: { rubric: focus.items.map((item) => ({ id: item.id, criterion: item.text })) };
 	const room = tokens - estimateTokens({ ...base, ...after }, charsPerToken);
 	const fitted = fitEvidence(state.evidence, room, charsPerToken);
 	const renders = state.evidence.flatMap((entry) => (entry.image === undefined ? [] : [entry.image]));
