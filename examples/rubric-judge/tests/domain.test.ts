@@ -103,10 +103,10 @@ describe("view", () => {
 			"process",
 			"stage",
 			"request",
-			"rubric",
 			"files",
 			"steps_taken",
 			"evidence",
+			"rubric",
 		]);
 		expect(picking.decisionState["files"]).toEqual(
 			expect.arrayContaining([
