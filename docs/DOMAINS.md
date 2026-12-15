@@ -66,18 +66,39 @@ the judge file from `flags["judge"]`. A harness with more than one domain takes 
 The model's API key comes from the environment variable that `--api-key-env` names, or pi-ai finds the provider's
 own, such as `TYPESAFE_API_KEY`.
 
+## Sessions and rules
+
+A domain does not have to cram every sub-task into one sequential state machine. Any transition function receives an
+optional `SessionContext` as its third argument, and a `SessionDomain` implements `run(folder, session)` directly when
+a case only orchestrates child sessions:
+
+- `session.run(name, machine, options?)` runs a named child state machine under the same model, shared concurrency cap
+  and trace tree, and can nest to any depth.
+- Sibling session names under the same parent must be unique, non-empty path segments.
+- `runnerOf` accepts both `Domain<S>` and `SessionDomain`, so existing harnesses need no extra wrapper.
+
+`evaluateRule(rule, check)` evaluates a recursive JSON `Rule` (`string` leaf, `all`, `any`, `not`, `if`/`then`,
+`atLeast`) against an async leaf checker:
+
+- Leaf checks are memoized within one evaluation, so a leaf named twice runs once.
+- Branches inside `all`, `any` and `atLeast` run in parallel.
+- `if`/`then` runs `if` first and returns `true` without calling `then` when `if` is false.
+
 ## Run folders
 
 `run --out <folder>` writes one run folder. `run.json` records what ran, the limits that the cases ran under, and, at
-the end, the totals: the cases, the failed ones, the requests and their summed usage, cost included. Each case has its
+the end, the totals: the cases, the failed ones, the requests and their summed usage, cost included, across both each
+case's own `requests.jsonl` and every nested child session under `cases/<id>/sessions/<name>/`. Each case has its
 `result.json` (its steps, why the run ended, why it failed, the domain's outcome, and the error that stopped the case),
-its `trace.jsonl`, and its `requests.jsonl`, with every decision request and its result. When a stopped run goes on, it
-runs again each case that has no result, or whose case was stopped by an error.
+its `trace.jsonl`, its `requests.jsonl`, and a `sessions/` folder when child sessions ran. When a stopped run goes on,
+it runs again each case that has no result, or whose case was stopped by an error.
 
 ## Replay
 
 `replay` runs a case again from its trace, under the trace's limits. It takes each recorded answer and each state from
-the trace, so no transition runs and no model is asked, and it ends as the recorded run ended. A replay thus gives the
+the trace, so no transition runs and no model is asked, and it ends as the recorded run ended. When a case spawned child
+sessions, `replay` loads each child's recorded trace from the original run's `sessions/` folder so recorded child
+sessions repeat without calling the model again. A replay thus gives the
 recorded case even when a transition would find something else now, such as a chess engine's reply.
 
 A replay fails when the trace is of another domain or case, or when the domain's code no longer asks the questions

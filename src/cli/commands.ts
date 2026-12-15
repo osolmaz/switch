@@ -1,7 +1,8 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import type { z } from "zod";
 import {
+	createSemaphore,
 	type Decider,
 	type DecisionUsage,
 	type decisionUsageSchema,
@@ -13,9 +14,11 @@ import {
 	type Replay,
 	replayOf,
 	type Runner,
+	type SessionHost,
+	throttledDecider,
 	Trace,
 } from "../core/index.ts";
-import { type CaseFiles, caseFiles, casesFolder, jsonLines, runFile } from "./layout.ts";
+import { type CaseFiles, caseFiles, casesFolder, jsonLines, runFile, sessionFiles } from "./layout.ts";
 import { type CaseResult, exists, failed, readResult, readResults, readRunRecord, type RunRecord } from "./runs.ts";
 import { switchSource } from "./source.ts";
 
@@ -56,6 +59,8 @@ interface CaseJob {
 	readonly limits: Limits;
 	/** Checks the case and reads the recorded run that it repeats, if any; a failure here is the case's failure. */
 	readonly prepare: () => Promise<Replay | undefined>;
+	/** The case's recorded replay root folder, when replaying child sessions from an existing run. */
+	readonly replayRoot?: string;
 }
 
 /** Where a case writes its trace and requests while it runs. */
@@ -113,17 +118,58 @@ function thrownResult(job: CaseJob, trace: Trace, error: unknown): CaseResult {
 	return { ...baseOf(job), ...recordedSoFar(trace), outcome: null, thrown: message };
 }
 
+/** Loads a recorded child session's replay when a matching trace exists under `replayRoot`. */
+async function childReplay(replayRoot: string | undefined, path: readonly string[]): Promise<Replay | undefined> {
+	if (replayRoot === undefined) return undefined;
+	const recorded = sessionFiles(join(replayRoot, "sessions"), path).trace;
+	if (!(await exists(recorded))) return undefined;
+	return replayOf(parseTrace(await readFile(recorded, "utf8")));
+}
+
+/** Session host that writes each child session under `files.sessions` and loads recorded child replays when present. */
+function cliSessionHost(files: CaseFiles | null, baseDecider: Decider, replayRoot: string | undefined): SessionHost {
+	return {
+		async open(path) {
+			const childFiles = files === null ? null : sessionFiles(files.sessions, path);
+			const writers = await writersOf(childFiles, baseDecider);
+			const replay = await childReplay(replayRoot, path);
+			return {
+				trace: writers.trace,
+				decider: writers.decider,
+				...(replay === undefined ? {} : { replay }),
+				async done(result) {
+					await writers.done();
+					if (childFiles !== null) {
+						const record = {
+							session: path.join("/"),
+							steps: result.steps,
+							ended: result.ended,
+							error: result.error,
+							state: result.state,
+						};
+						await writeFile(childFiles.result, `${JSON.stringify(record, null, 1)}\n`);
+					}
+				},
+			};
+		},
+	};
+}
+
 /**
  * Runs one case, into `files` when given: its trace, its requests and its result. A case that runs again first loses
  * its old result, so that it counts as running. A case that throws still gets a result, with the error.
  */
 async function runCase(job: CaseJob, files: CaseFiles | null): Promise<CaseResult> {
-	if (files !== null) await rm(files.result, { force: true });
+	if (files !== null) {
+		await rm(files.result, { force: true });
+		await rm(files.sessions, { recursive: true, force: true });
+	}
 	const writers = await writersOf(files, job.decider);
 	let record: CaseResult;
 	try {
 		const replay = await job.prepare();
-		const options = { trace: writers.trace, ...(replay === undefined ? {} : { replay }) };
+		const sessionHost = cliSessionHost(files, job.decider, job.replayRoot);
+		const options = { trace: writers.trace, sessionHost, ...(replay === undefined ? {} : { replay }) };
 		const { result, outcome } = await job.domain.run(job.folder, writers.decider, options);
 		const { steps, ended, error } = result;
 		record = { ...baseOf(job), steps, ended, error, outcome, thrown: null };
@@ -258,16 +304,30 @@ function added(sum: DecisionUsage, usage: z.infer<typeof decisionUsageSchema> | 
 	};
 }
 
+/** Every `requests.jsonl` file inside a case folder, including any nested child sessions. */
+async function requestFiles(folder: string): Promise<string[]> {
+	const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
+	return entries
+		.filter((entry) => entry.isFile() && entry.name === "requests.jsonl")
+		.map((entry) => join(entry.parentPath, entry.name));
+}
+
 /** The totals of every case in the run folder: from their results, and from every request in their requests files. */
 async function totals(out: string): Promise<NonNullable<RunRecord["totals"]>> {
 	let sum = { cases: 0, failed: 0, requests: 0, usage: noUsage() };
 	for (const result of await readResults(out)) {
-		const requests = parseRequests(await readFile(caseFiles(out, result.case).requests, "utf8"));
-		const usage = requests.reduce((total, recorded) => added(total, recorded.result.decisionUsage), sum.usage);
+		const files = await requestFiles(caseFiles(out, result.case).folder);
+		let requestCount = 0;
+		let usage = sum.usage;
+		for (const file of files) {
+			const requests = parseRequests(await readFile(file, "utf8"));
+			requestCount += requests.length;
+			usage = requests.reduce((total, recorded) => added(total, recorded.result.decisionUsage), usage);
+		}
 		sum = {
 			cases: sum.cases + 1,
 			failed: sum.failed + (failed(result) ? 1 : 0),
-			requests: sum.requests + requests.length,
+			requests: sum.requests + requestCount,
 			usage,
 		};
 	}
@@ -296,7 +356,15 @@ export async function runCases(
 	const record = await startRun(options.out, await recordOf(domain, decider.model, limits, from));
 	await writeFile(runFile(options.out), `${JSON.stringify(record, null, 1)}\n`);
 	const { out, progress } = options;
-	const run: RunContext = { domain, decider, limits, out, progress, fromSet: options.set !== undefined };
+	const sharedDecider = throttledDecider(decider, createSemaphore(options.concurrency));
+	const run: RunContext = {
+		domain,
+		decider: sharedDecider,
+		limits,
+		out,
+		progress,
+		fromSet: options.set !== undefined,
+	};
 	await inPool(folders, options.concurrency, async (folder) => {
 		try {
 			await runOne(run, folder);
@@ -334,7 +402,15 @@ export async function replayCase(
 	if (decider === undefined) throw new Error("a fork needs the decider that goes on after it");
 	const replay = replayOf(entries, fork === undefined ? {} : { fork });
 	const id = await domain.caseId(folder);
-	const job = { domain, folder, id, decider, limits: replay.start.limits, prepare: () => Promise.resolve(replay) };
+	const job: CaseJob = {
+		domain,
+		folder,
+		id,
+		decider,
+		limits: replay.start.limits,
+		prepare: () => Promise.resolve(replay),
+		replayRoot: dirname(resolve(tracePath)),
+	};
 	if (options.out === undefined) return runCase(job, null);
 	await mkdir(casesFolder(options.out), { recursive: true });
 	const from = { set: null, replay: { trace: resolve(tracePath), fork: fork ?? null } };

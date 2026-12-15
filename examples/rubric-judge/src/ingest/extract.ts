@@ -20,6 +20,7 @@ export interface Extracted {
 	readonly units: Unit[];
 	readonly pages: ExtractedPage[];
 	readonly formatting: string | null;
+	readonly comments?: string[];
 	readonly marks: number;
 	readonly warnings: string[];
 }
@@ -108,7 +109,7 @@ async function pdf(bytes: Uint8Array, tools: Tools): Promise<Extracted> {
 }
 
 /** What a reader gives for an office file before it is laid out as pages. */
-type OfficeText = Pick<Extracted, "format" | "formatting" | "marks"> & { readonly units: UnitText[] };
+type OfficeText = Pick<Extracted, "format" | "formatting" | "comments" | "marks"> & { readonly units: UnitText[] };
 
 /**
  * An office file: the text that its own reader gives, which keeps what a layout loses, such as a Word file's styles and
@@ -144,7 +145,13 @@ async function image(extension: string, bytes: Uint8Array, tools: Tools): Promis
 
 function docx(bytes: Uint8Array, tools: Tools): Promise<Extracted> {
 	const word = readDocx(bytes);
-	const read = { format: "docx", units: word.units, formatting: word.formatting, marks: word.marks } as const;
+	const read = {
+		format: "docx",
+		units: word.units,
+		formatting: word.formatting,
+		comments: word.comments,
+		marks: word.marks,
+	} as const;
 	return officeFile(read, bytes, "docx", tools);
 }
 

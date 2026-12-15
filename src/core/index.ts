@@ -37,6 +37,18 @@ export {
 	replayOf,
 	type ReplayOptions,
 } from "./replay.ts";
+export { evaluateRule, type Rule, ruleLeaves, ruleSchema } from "./rule.ts";
+export {
+	createSemaphore,
+	createSessionContext,
+	memorySessionHost,
+	type Semaphore,
+	type SessionContextOptions,
+	type SessionHost,
+	type SessionSummary,
+	type SessionTarget,
+	throttledDecider,
+} from "./session.ts";
 export {
 	answerSchema,
 	endingSchema,

@@ -36,6 +36,19 @@ export const judgeSchema = z
 		 * hash of a judge without it. When `false`, only submitted answer files (`role: "answer"`) are visible.
 		 */
 		documents: z.boolean().exactOptional(),
+		/**
+		 * Optional unit-based chunking for item sub-checks: groups a file's units up to `maxChars` with `overlapUnits`
+		 * unit overlap and takes the maximum probability across chunks. Absent uses the exploring loop for text checks.
+		 */
+		chunking: z
+			.object({
+				maxChars: z.number().int().positive(),
+				overlapUnits: z.number().int().nonnegative().exactOptional(),
+			})
+			.strict()
+			.exactOptional(),
+		/** Pass threshold for rule evaluation on item sub-checks; defaults to 0.5 when omitted. */
+		threshold: z.number().min(0).max(1).exactOptional(),
 		limits: z
 			.object({
 				steps: z.number().int().positive(),

@@ -16,6 +16,7 @@ import type {
 	Question,
 	Questions,
 	RunResult,
+	SessionContext,
 	StateMachine,
 	View,
 } from "./types.ts";
@@ -29,6 +30,8 @@ export interface RunOptions {
 	readonly replay?: Replay;
 	/** The case's id, for the trace. */
 	readonly case?: string;
+	/** Shared session context passed to `transition`, allowing child sessions mid-run. */
+	readonly session?: SessionContext;
 }
 
 /** What every case of a domain shares, as the loop needs it: the domain's name and version, its limits and definition. */
@@ -42,6 +45,7 @@ interface Loop<S extends JsonObject> {
 	readonly limits: Limits;
 	readonly trace: Trace;
 	readonly replay: Replay | undefined;
+	readonly session: SessionContext | undefined;
 }
 
 /** How much smaller each retry's view is after the model reported that a request did not fit its window. */
@@ -68,7 +72,7 @@ export async function run<S extends JsonObject>(
 	const start = { domain: domain.name, version: domain.version, definition, case: options.case ?? null };
 	trace.started({ ...start, model: decider.model, limits: { ...limits } });
 	if (replay !== undefined) checkReplay(replay, start, trace);
-	const loop: Loop<S> = { domain, machine, decider, limits, trace, replay };
+	const loop: Loop<S> = { domain, machine, decider, limits, trace, replay, session: options.session };
 	// A trace holds the states of the domain that wrote it, so a replay takes its states as the domain's own.
 	const initial = replay === undefined ? await machine.initial() : (recordedState(replay, 0) as S);
 	trace.state(0, initial);
@@ -143,7 +147,7 @@ function checkDone(replay: Replay | undefined, steps: number): void {
 function nextState<S extends JsonObject>(loop: Loop<S>, step: number, state: S, answers: Answers): Promise<S> {
 	const { replay } = loop;
 	if (replay !== undefined && step <= replay.steps.length) return Promise.resolve(recordedState(replay, step) as S);
-	return loop.machine.transition(state, answers);
+	return loop.machine.transition(state, answers, loop.session);
 }
 
 /**

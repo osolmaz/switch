@@ -163,6 +163,7 @@ export const judgeOutcome =
 		verdicts: state.checks === null ? null : verdictsFrom(definition, state.checks),
 	});
 
-export { type JudgeCase, caseSchema } from "./case.ts";
+export { type CheckPart, type ItemCheck, type JudgeCase, caseSchema, checkPartSchema, checkSchema } from "./case.ts";
+export { chunkUnits, partUnits, runRubricCase, selectFiles, visibleFiles } from "./checks.ts";
 export { DEFAULT_JUDGE, type Judge, type JudgeDefinition, judgeOf, loadJudge } from "./definition.ts";
 export type { CaseFolder, Evidence, JudgeState } from "./state.ts";
