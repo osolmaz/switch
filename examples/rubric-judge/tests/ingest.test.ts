@@ -12,10 +12,19 @@ import { unitPages } from "../src/ingest/pages.ts";
 import { hasTextLayer, readPdf } from "../src/ingest/pdf.ts";
 import { readPptx } from "../src/ingest/pptx.ts";
 import { pnmSize, systemTools, type Tools } from "../src/ingest/tools.ts";
-import { countWords, htmlText, textUnits } from "../src/ingest/units.ts";
+import { blockUnits, countWords, htmlText, textUnits } from "../src/ingest/units.ts";
 import { hasUncachedFormulas, inspectXlsx, readXlsx } from "../src/ingest/xlsx.ts";
 import { loadCase } from "../src/load.ts";
-import { docxBytes, emailBytes, pdfBytes, pptxBytes, xlsxBytes, xlsxFormulaBytes, zip } from "./helpers/office.ts";
+import {
+	docxBytes,
+	docxRichBytes,
+	emailBytes,
+	pdfBytes,
+	pptxBytes,
+	xlsxBytes,
+	xlsxFormulaBytes,
+	zip,
+} from "./helpers/office.ts";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
 /** The text of the Word file of `docxBytes`, laid out on two pages. */
@@ -52,6 +61,17 @@ describe("text", () => {
 		expect(countWords(units)).toBe(10);
 	});
 
+	it("keeps multi-line blocks unbroken when splitting into block units", () => {
+		const diff = "```diff\n- old line\n+ new line\n```";
+		const units = blockUnits(["line 1", "line 2", diff, "line 3"], "paragraph lines", 4);
+		expect(units.map((unit) => unit.label)).toEqual([
+			"paragraph lines 1-2",
+			"paragraph lines 3-6",
+			"paragraph lines 7-7",
+		]);
+		expect(units[1]?.text).toBe(diff);
+	});
+
 	it("keeps an HTML page's visible text and decodes entities", () => {
 		expect(htmlText("<style>p{}</style><p>A &amp; B&nbsp;&#67;&#x44;</p><br/>&unknown;")).toBe(
 			" A & B CD\n\n&unknown;",
@@ -63,21 +83,74 @@ describe("Word", () => {
 	it("reads numbered paragraphs with styles, tables, tracked changes, comments and formatted runs", () => {
 		const word = readDocx(docxBytes());
 		expect(word.units[0]?.text).toBe(
-			"P1 [Heading1]: Terms\nP2: Rent is due monthly\nTABLE 1:\n  row 1: Party | Role",
+			[
+				"P1 [Heading1]: Terms",
+				"P2:",
+				"```diff",
+				"- Rent is due weekly",
+				"+ Rent is due monthly",
+				"```",
+				"TABLE 1:",
+				"  row 1: Party | Role",
+				"=== COMMENTS ===",
+				"[Comment]: Check this",
+			].join("\n"),
 		);
+		expect(word.comments).toEqual(["[Comment]: Check this"]);
 		expect(word.marks).toBe(3);
 		expect(word.formatting).toBe(
 			[
+				"Layout: margins=(default(2.54cm)), line_spacing=(default), tables=1, headings=1, lists=0, bold_runs=1, highlights=0, visual_strikethroughs=0, footnotes=0, endnotes=0.",
 				"Tracked insertions: 1; tracked deletions: 1.",
 				"  inserted: monthly",
 				"  deleted: weekly",
 				"Comments: 1.",
-				"  comment: Check this",
+				"  comment: [Comment]: Check this",
 				"Runs with direct formatting: 1.",
 				"  P2 b: Rent",
 			].join("\n"),
 		);
 		expect(readDocx(docxBytes(false)).marks).toBe(2);
+	});
+
+	it("handles nested revisions, moves, visual strike, merged paragraphs, table edits, notes, headers/footers, fallback and anchored comments", () => {
+		const word = readDocx(docxRichBytes());
+		const text = word.units.map((unit) => unit.text).join("\n");
+		// Nested del inside ins is omitted from both before and after
+		expect(text).not.toContain("ghost");
+		expect(text).toContain("- Keep\n+ Keep live");
+		// Visual strikethrough is labeled explicitly and never wrapped in diff
+		expect(text).toContain("[VISUAL STRIKETHROUGH ONLY: fake strike]");
+		expect(text).not.toContain("- fake strike");
+		// Moved text
+		expect(text).toContain("- Moved old\n+ Moved new");
+		// Deleted paragraph mark joins two paragraphs
+		expect(text).toContain("- First half ¶ second half\n+ First half second half");
+		// mc:AlternateContent keeps Choice and skips Fallback
+		expect(text).toContain("Modern box");
+		expect(text).not.toContain("Legacy box");
+		// Content controls and top-level deleted block
+		expect(text).toContain("Control text");
+		expect(text).toContain("- Removed block");
+		// Table row/cell deletions and insertions
+		expect(text).toContain("- | Old row |");
+		expect(text).toContain("+ | New row |");
+		expect(text).toContain("- | Gone cell |  |\n+ |  | Added cell |");
+		// Headers, footers, footnotes, endnotes (separators omitted)
+		expect(text).toContain("=== HEADER 1 ===\nDraft Header");
+		expect(text).toContain("=== FOOTER 1 ===\nPage Footer");
+		expect(text).toContain("=== FOOTNOTES ===\n[Footnote #1]: See exhibit A");
+		expect(text).toContain("=== ENDNOTES ===\n[Endnote #2]: Closing note");
+		expect(text).not.toContain("---");
+		// Anchored comment with author and accepted body
+		expect(word.comments).toEqual([
+			'[Comment #1 by Ana on "This is a deliberately long anchored clause that exceeds eighty characters in..."]: Verify new',
+		]);
+		// Layout audit metrics
+		expect(word.formatting).toContain("margins=(left=2cm,right=2cm,top=2cm,bottom=2cm)");
+		expect(word.formatting).toContain("line_spacing=(min=1.5,max=1.5)");
+		expect(word.formatting).toContain("headings=1, lists=1");
+		expect(word.formatting).toContain("visual_strikethroughs=1, footnotes=1, endnotes=1");
 	});
 
 	it("refuses a Word file without a body, and an archive without the part asked for", () => {
@@ -144,10 +217,10 @@ describe("spreadsheet", () => {
 });
 
 describe("slides, email and PDF", () => {
-	it("reads slides in their numbered order", () => {
+	it("reads slides and speaker notes in numbered order, skipping mc:Fallback duplicates", () => {
 		expect(readPptx(pptxBytes())).toEqual([
-			{ label: "slide 2", text: "Second" },
-			{ label: "slide 10", text: "Last" },
+			{ label: "slide 2", text: "Second\nChoice Second\n[Notes]\nSpeaker cue" },
+			{ label: "slide 10", text: "Last\nChoice Last" },
 		]);
 	});
 
@@ -202,7 +275,14 @@ describe("extractFile", () => {
 	it("chooses the reader by extension", async () => {
 		expect((await extractFile("a.docx", docxBytes(), tools)).format).toBe("docx");
 		expect((await extractFile("a.xlsx", xlsxBytes(), tools)).format).toBe("sheet");
+		expect((await extractFile("macro.xlsm", xlsxBytes(), tools)).format).toBe("sheet");
 		expect((await extractFile("a.pptx", pptxBytes(), tools)).format).toBe("slides");
+		const md = await extractFile(
+			"memo.md",
+			strToU8("# Title\n\n**Bold**\n\n- one\n- two\n\n| A | B |\n| - | - |\n| 1 | 2 |\n"),
+			tools,
+		);
+		expect(md.formatting).toBe("Headings: 1; tables: 1; bold spans: 1; list items: 2.");
 		expect((await extractFile("a.eml", emailBytes(), tools)).format).toBe("email");
 		expect((await extractFile("a.doc", PNG, tools)).units).toEqual([
 			{ label: "all", text: "legacy text", pages: [1, 2] },
@@ -240,7 +320,7 @@ describe("pages", () => {
 	it("lays an office file out as pages and finds the pages of its units, keeping the reader's text", async () => {
 		const word = await extractFile("a.docx", docxBytes(), tools);
 		expect(word.pages.map((page) => page.number)).toEqual([1, 2]);
-		expect(word.units[0]?.text).toContain("P2: Rent is due monthly");
+		expect(word.units[0]?.text).toContain("+ Rent is due monthly");
 		expect(word.units[0]?.pages).toEqual([1, 2]);
 		expect(word.marks).toBe(3);
 	});

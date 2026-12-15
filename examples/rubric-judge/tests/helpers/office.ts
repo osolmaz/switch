@@ -76,12 +76,61 @@ export function xlsxFormulaBytes(options: { cached?: string; error?: boolean } =
 const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 
 export function pptxBytes(): Uint8Array {
+	const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 	const slide = (text: string) =>
-		`<p:sld xmlns:p="p" ${A}><a:p><a:r><a:t>${text}</a:t></a:r></a:p><a:p><a:r><a:t> </a:t></a:r></a:p></p:sld>`;
+		`<p:sld xmlns:p="p" ${A} ${MC}><a:p><a:r><a:t>${text}</a:t></a:r></a:p><a:p><a:r><a:t> </a:t></a:r></a:p>` +
+		`<mc:AlternateContent><mc:Choice><a:p><a:r><a:t>Choice ${text}</a:t></a:r></a:p></mc:Choice>` +
+		`<mc:Fallback><a:p><a:r><a:t>Fallback ${text}</a:t></a:r></a:p></mc:Fallback></mc:AlternateContent></p:sld>`;
+	const notes = (text: string) => `<p:notes xmlns:p="p" ${A}><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:notes>`;
 	return zip({
 		"ppt/slides/slide10.xml": slide("Last"),
 		"ppt/slides/slide2.xml": slide("Second"),
+		"ppt/notesSlides/notesSlide2.xml": notes("Speaker cue"),
 		"ppt/presentation.xml": "<p/>",
+	});
+}
+
+/** A Word file exercising OOXML revisions, moves, visual strike, table edits, notes, headers/footers, fallback and anchors. */
+export function docxRichBytes(): Uint8Array {
+	const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+	const longAnchor =
+		"This is a deliberately long anchored clause that exceeds eighty characters in total length here.";
+	const body = `<w:body>
+		<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:line="360" w:lineRule="auto"/></w:pPr><w:r><w:t>Header</w:t></w:r></w:p>
+		<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:commentRangeStart w:id="1"/><w:r><w:t>${longAnchor}</w:t></w:r><w:commentRangeEnd w:id="1"/></w:p>
+		<w:p><w:r><w:t>Keep </w:t></w:r><w:ins><w:del><w:r><w:delText>ghost</w:delText></w:r></w:del><w:r><w:t>live</w:t></w:r></w:ins></w:p>
+		<w:p><w:r><w:rPr><w:strike/></w:rPr><w:t>fake strike</w:t></w:r><w:r><w:tab/><w:t>after</w:t><w:br/><w:t>line2</w:t></w:r></w:p>
+		<w:p><w:moveFrom><w:r><w:delText>Moved old</w:delText></w:r></w:moveFrom><w:moveTo><w:r><w:t>Moved new</w:t></w:r></w:moveTo></w:p>
+		<w:p><w:pPr><w:rPr><w:del/></w:rPr></w:pPr><w:r><w:t>First half</w:t></w:r></w:p>
+		<w:p><w:r><w:t>second half</w:t></w:r></w:p>
+		<w:p><mc:AlternateContent><mc:Choice><w:r><w:t>Modern box</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Legacy box</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>
+		<w:sdt><w:sdtContent><w:p><w:r><w:t>Control text</w:t></w:r></w:p></w:sdtContent></w:sdt>
+		<w:del><w:p><w:r><w:delText>Removed block</w:delText></w:r></w:p></w:del>
+		<w:tbl>
+			<w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p><w:r><w:t>Old row</w:t></w:r></w:p></w:tc></w:tr>
+			<w:tr><w:trPr><w:ins/></w:trPr><w:tc><w:p><w:r><w:t>New row</w:t></w:r></w:p></w:tc></w:tr>
+			<w:tr><w:tc><w:tcPr><w:cellDel/></w:tcPr><w:p><w:r><w:t>Gone cell</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:cellIns/></w:tcPr><w:p><w:r><w:t>Added cell</w:t></w:r></w:p></w:tc></w:tr>
+		</w:tbl>
+		<w:sectPr><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>
+	</w:body>`;
+	return zip({
+		"word/document.xml": `<w:document ${W} ${MC}>${body}</w:document>`,
+		"word/header1.xml": `<w:hdr ${W}><w:p><w:r><w:t>Draft Header</w:t></w:r></w:p></w:hdr>`,
+		"word/footer1.xml": `<w:ftr ${W}><w:p><w:r><w:t>Page Footer</w:t></w:r></w:p></w:ftr>`,
+		"word/footnotes.xml":
+			`<w:footnotes ${W}>` +
+			`<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>---</w:t></w:r></w:p></w:footnote>` +
+			`<w:footnote w:id="1"><w:p><w:r><w:t>See exhibit A</w:t></w:r></w:p></w:footnote>` +
+			`</w:footnotes>`,
+		"word/endnotes.xml":
+			`<w:endnotes ${W}>` +
+			`<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:t>===</w:t></w:r></w:p></w:endnote>` +
+			`<w:endnote w:id="2"><w:p><w:r><w:t>Closing note</w:t></w:r></w:p></w:endnote>` +
+			`</w:endnotes>`,
+		"word/comments.xml":
+			`<w:comments ${W}>` +
+			`<w:comment w:id="1" w:author="Ana"><w:p><w:r><w:t>Verify </w:t></w:r><w:del><w:r><w:delText>old</w:delText></w:r></w:del><w:ins><w:r><w:t>new</w:t></w:r></w:ins></w:p></w:comment>` +
+			`</w:comments>`,
 	});
 }
 

@@ -4,6 +4,7 @@ import { unzipSync } from "fflate";
 export const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 export const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 export const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+export const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 export const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 export const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 
@@ -34,15 +35,34 @@ export function elements(parent: Document | Element, namespace: string, name: st
 	return Array.from(parent.getElementsByTagNameNS(namespace, name));
 }
 
+/** All direct element children of `parent`, regardless of namespace. */
+export function elementChildren(parent: Element): Element[] {
+	return Array.from(parent.childNodes).filter(isElement);
+}
+
 /** The element children of `parent` in the namespace, with the given local name or, for null, any name. */
 export function children(parent: Element, namespace: string, name: string | null): Element[] {
-	return Array.from(parent.childNodes).filter(
-		(node): node is Element =>
-			isElement(node) && node.namespaceURI === namespace && (name === null || node.localName === name),
+	return elementChildren(parent).filter(
+		(element) => element.namespaceURI === namespace && (name === null || element.localName === name),
 	);
 }
 
 const isElement = (node: Node): node is Element => node.nodeType === 1;
+
+/** Collects text of `name` elements in `namespace`, ignoring `<mc:Fallback>` duplicates. */
+export function textWithoutFallback(parent: Element, namespace: string, name: string): string {
+	const parts: string[] = [];
+	const visit = (node: Element): void => {
+		if (node.namespaceURI === MC && node.localName === "Fallback") return;
+		if (node.namespaceURI === namespace && node.localName === name) {
+			parts.push(node.textContent ?? "");
+			return;
+		}
+		for (const child of elementChildren(node)) visit(child);
+	};
+	visit(parent);
+	return parts.join("");
+}
 
 export function textOf(parent: Element, namespace: string, name: string): string {
 	return elements(parent, namespace, name)
