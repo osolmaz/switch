@@ -49,7 +49,12 @@ specific job could cost a hundredth of what a general model costs.
   probabilities.
 - **Pick:** a choice question whose answers are the state's **choices**, such as the legal moves. The `picking` helper
   builds it from a list of choices.
-- **Transition function:** gives the next state from a state and the model's answers.
+- **Transition function:** gives the next state from a state, the model's answers, and an optional session context for
+  spawning child sessions.
+- **Session context:** lets any state machine or session domain spawn named child sessions in parallel under the same
+  model, concurrency limit, trace tree and replay store.
+- **Rule:** a composable boolean expression (`all`, `any`, `not`, `if`/`then`, `atLeast`) evaluated by `evaluateRule`
+  over async yes-or-no checks.
 - **View function:** optional. Turns a state into what the model reads, within a token budget.
 - **Step:** one round of questions, answers and transition.
 - **Outcome:** optional. How a case ended in the domain's terms, such as "white wins".
@@ -74,12 +79,12 @@ switch needs Node.js 22.18 or newer. Add it to a project from npm:
 npm install @osolmaz/switch
 ```
 
-| Import                    | What it gives                                                        |
-| ------------------------- | -------------------------------------------------------------------- |
-| `@osolmaz/switch`         | The loop, the domain types, the pick helper, traces and replay       |
-| `@osolmaz/switch/models`  | `piAiDecider`, which asks a classifier model that pi-ai lists        |
-| `@osolmaz/switch/cli`     | `commandLine`, which gives a harness the `run` and `replay` commands |
-| `@osolmaz/switch/testing` | A fake decider for tests that make no model calls                    |
+| Import                    | What it gives                                                                |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `@osolmaz/switch`         | The loop, domain and session types, pick and rule helpers, traces and replay |
+| `@osolmaz/switch/models`  | `piAiDecider`, which asks a classifier model that pi-ai lists                |
+| `@osolmaz/switch/cli`     | `commandLine`, which gives a harness the `run` and `replay` commands         |
+| `@osolmaz/switch/testing` | A fake decider for tests that make no model calls                            |
 
 The examples and the [viewer](viewer/README.md) live in this repository and are not on npm. To run them, clone it and
 install its workspace with [pnpm](https://pnpm.io):

@@ -18,16 +18,57 @@ domain-agnostic judge files come with the example:
   grading strictly from the request, the rubric, and the submitted answer files alone (never reading `documents/`).
 
 A judge file's `scope` says what one pass of gathering and checks covers. With `rubric`, or no `scope`, one pass
-gathers evidence for every rubric item and then checks them all in one request. With `item`, the run makes one pass for
-each item in turn: each pass starts from the answer opened afresh, shows the model only its own item while it gathers,
-searches only that item's terms, and asks only that item's two questions. No request about an item then shows another
-item, so no verdict can depend on the other items or their order. It takes about as many requests as there are items
-times the gathering steps of a pass, so a lower `steps` limit keeps it cheaper. The outcome, the scores and the labels
-are the same in both scopes. A fork from a state of one scope under a judge of the other is not supported.
+gathers evidence for every rubric item and then checks them all in one request. With `item`, the harness runs each item
+in its own parallel child session (`cases/<id>/sessions/<item>/`): each session starts from the answer opened afresh,
+shows the model only its own item while it gathers, searches only that item's terms, and asks only that item's
+questions. No request about an item then shows another item, so no verdict can depend on the other items or their
+order. All child sessions share the `--concurrency` cap, roll their token usage into `run.json`, and replay from their
+recorded traces under `sessions/`. The outcome, the scores and the labels are the same in both scopes. A fork from a
+state of one scope under a judge of the other is not supported.
 
 A judge file's `documents` flag (absent means `true`) controls whether `role: "document"` files from `documents/` are
 visible to the judge. Setting `"documents": false` filters the case to `role: "answer"` files before building any
 gathering choices or views, even when a pre-ingested case folder contains task documents.
+
+### Item sub-checks, rules and chunking
+
+A rubric item in `rubric.json` can optionally include atomic `checks` and a boolean `rule` (evaluated with switch's
+`evaluateRule`):
+
+```json
+{
+  "id": "C-011",
+  "category": "substance",
+  "text": "States June 16 in both memo.docx and workbook.xlsx.",
+  "checks": [
+    {
+      "id": "memo",
+      "files": ["memo.docx"],
+      "instructions": "Does the memo state June 16 as the deadline?",
+      "yes": "States June 16 as the deadline.",
+      "no": "Omits the deadline or gives a different date."
+    },
+    {
+      "id": "sheet",
+      "files": ["workbook.xlsx"],
+      "instructions": "Does the workbook show June 16 as the deadline?",
+      "yes": "Shows June 16 as the deadline.",
+      "no": "Omits the deadline or shows a different date."
+    }
+  ],
+  "rule": { "all": ["memo", "sheet"] }
+}
+```
+
+- **`checks`:** each check has `id`, `instructions`, `yes`, `no`, optional `files` (list of filenames or stems; a missing
+  named file fails immediately with zero model calls), and optional `part` (`"text"` by default, `"comments"` for Word
+  comments only, or `"formatting"` for extracted formatting metadata).
+- **`rule`:** optional recursive switch `Rule` (`"id"`, `all`, `any`, `not`, `if`/`then`, `atLeast`). Omitting `rule`
+  defaults to `all` over every check in the item.
+- **`chunking` and `threshold` on the judge file:** when `chunking` (`{ "maxChars": ..., "overlapUnits"?: ... }`) is set
+  on a judge file, text sub-checks group each scoped file's ingested units into chunks up to `maxChars` characters, run
+  all chunks in parallel child sessions, and take the maximum probability across chunks (compared against `threshold`,
+  default `0.5`). When `chunking` is omitted, text sub-checks run the full exploring judge loop over their scoped files.
 
 The example uses switch only by its package name, `@osolmaz/switch`, as a project outside switch would. Its program
 adds the [viewer](../../viewer/README.md)'s `view` and three commands of its own to switch's `run` and `replay`:

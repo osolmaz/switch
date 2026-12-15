@@ -1,3 +1,4 @@
+import { type Rule, ruleLeaves, ruleSchema } from "@osolmaz/switch";
 import { z } from "zod";
 
 /** The version of the case folder's `case.json`. A reader refuses any other: ingest the input folder again. */
@@ -35,6 +36,8 @@ export const fileSchema = z.object({
 	pages: z.array(pageSchema),
 	/** Tracked changes, comments and directly formatted text of a Word file. */
 	formatting: z.string().nullable(),
+	/** Extracted comment texts of a file, when present. */
+	comments: z.array(z.string()).optional(),
 	/** The number of tracked changes and comments in a Word file. */
 	marks: z.number().int().nonnegative(),
 	/** Why the file could not be read, when it could not. */
@@ -49,7 +52,39 @@ export const renderingSchema = z.object({
 	programs: z.record(z.string(), z.string()),
 });
 
-export const itemSchema = z.object({ id: z.string(), category: z.string().nullable(), text: z.string() });
+export const checkPartSchema = z.enum(["text", "comments", "formatting"]);
+
+/** One atomic yes-or-no sub-check of a rubric item, optionally scoped to specific files and a file part. */
+export const checkSchema = z
+	.object({
+		id: z.string().min(1),
+		instructions: z.string().min(1),
+		yes: z.string().min(1),
+		no: z.string().min(1),
+		files: z.array(z.string().min(1)).nullable().optional(),
+		part: checkPartSchema.optional(),
+	})
+	.strict();
+
+function validItemChecks(item: { checks?: readonly { id: string }[] | undefined; rule?: Rule | undefined }): boolean {
+	if (item.checks === undefined) return item.rule === undefined;
+	const ids = new Set(item.checks.map((check) => check.id));
+	if (ids.size !== item.checks.length) return false;
+	if (item.rule === undefined) return true;
+	return ruleLeaves(item.rule).every((leaf) => ids.has(leaf));
+}
+
+export const itemSchema = z
+	.object({
+		id: z.string(),
+		category: z.string().nullable(),
+		text: z.string(),
+		checks: z.array(checkSchema).min(1).optional(),
+		rule: ruleSchema.optional(),
+	})
+	.refine(validItemChecks, {
+		message: "item checks must have unique ids and any rule must reference only defined check ids",
+	});
 
 /** A rubric-judge case: one answer to one task, with the task's request, rubric and documents. */
 export const caseSchema = z.object({
@@ -68,5 +103,7 @@ export type Render = z.infer<typeof renderSchema>;
 export type Page = z.infer<typeof pageSchema>;
 export type FileFormat = (typeof fileFormats)[number];
 export type CaseFile = z.infer<typeof fileSchema>;
+export type CheckPart = z.infer<typeof checkPartSchema>;
+export type ItemCheck = z.infer<typeof checkSchema>;
 export type Item = z.infer<typeof itemSchema>;
 export type JudgeCase = z.infer<typeof caseSchema>;

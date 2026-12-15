@@ -1,14 +1,25 @@
+import { ruleSchema } from "@osolmaz/switch";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { z } from "zod";
-import { CASE_SCHEMA, type CaseFile, caseSchema, type JudgeCase, type Page } from "../case.ts";
+import { CASE_SCHEMA, type CaseFile, caseSchema, checkSchema, type JudgeCase, type Page } from "../case.ts";
 import { errorText, type Extracted, type ExtractedPage, extractFile, MAX_IMAGE_SIDE } from "./extract.ts";
 import { systemTools, type Tools } from "./tools.ts";
 import { countWords } from "./units.ts";
 
-/** The rubric of an input folder: `{"items": [{"id", "category", "text"}]}`. */
+/** The rubric of an input folder: `{"items": [{"id", "category", "text", "checks"?, "rule"?}]}`. */
 export const rubricSchema = z.object({
-	items: z.array(z.object({ id: z.string(), category: z.string().nullable().optional(), text: z.string() })).min(1),
+	items: z
+		.array(
+			z.object({
+				id: z.string(),
+				category: z.string().nullable().optional(),
+				text: z.string(),
+				checks: z.array(checkSchema).min(1).optional(),
+				rule: ruleSchema.optional(),
+			}),
+		)
+		.min(1),
 });
 
 export interface IngestOptions {
@@ -90,7 +101,7 @@ async function caseFile(source: Source, output: string, tools: Tools): Promise<C
 	const extracted = await safeExtract(source.path, bytes, tools);
 	const pages: Page[] = [];
 	for (const page of extracted.pages) pages.push(await storePage(source, extracted.format === "image", page, output));
-	const { format, units, formatting, marks, error, warnings } = extracted;
+	const { format, units, formatting, comments, marks, error, warnings } = extracted;
 	return {
 		id: source.id,
 		path: source.path,
@@ -100,6 +111,7 @@ async function caseFile(source: Source, output: string, tools: Tools): Promise<C
 		words: countWords(units),
 		pages,
 		formatting,
+		...(comments === undefined ? {} : { comments }),
 		marks,
 		error,
 		warnings,
@@ -117,7 +129,13 @@ export async function ingestCase(input: string, output: string, options: IngestO
 	await mkdir(join(output, "images"), { recursive: true });
 	const files: CaseFile[] = [];
 	for (const source of await sources(input)) files.push(await caseFile(source, output, tools));
-	const items = rubric.items.map((item) => ({ id: item.id, category: item.category ?? null, text: item.text }));
+	const items = rubric.items.map((item) => ({
+		id: item.id,
+		category: item.category ?? null,
+		text: item.text,
+		...(item.checks === undefined ? {} : { checks: item.checks }),
+		...(item.rule === undefined ? {} : { rule: item.rule }),
+	}));
 	const rendering = { pageSide: MAX_IMAGE_SIDE, programs: await tools.versions() };
 	const judgeCase = caseSchema.parse({ schema: CASE_SCHEMA, id: options.id, request, items, files, rendering });
 	await writeFile(join(output, "case.json"), `${JSON.stringify(judgeCase, null, 1)}\n`);

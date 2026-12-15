@@ -7,6 +7,8 @@ export interface WordFile {
 	readonly units: UnitText[];
 	/** Tracked changes, comments and runs with direct formatting, as text for the judge. */
 	readonly formatting: string;
+	/** Comment texts extracted from `word/comments.xml`. */
+	readonly comments: string[];
 	/** The number of tracked changes and comments. */
 	readonly marks: number;
 }
@@ -78,7 +80,7 @@ function comments(pkg: Package): string[] {
 	return root === null ? [] : elements(root, W, "comment").map((comment) => squash(textOf(comment, W, "t")));
 }
 
-function formatting(pkg: Package, root: Element): { text: string; marks: number } {
+function formatting(pkg: Package, root: Element): { text: string; comments: string[]; marks: number } {
 	const inserted = elements(root, W, "ins")
 		.map((element) => squash(textOf(element, W, "t")))
 		.filter(Boolean);
@@ -96,7 +98,7 @@ function formatting(pkg: Package, root: Element): { text: string; marks: number 
 		`Runs with direct formatting: ${String(runs.length)}.`,
 		...runs.slice(0, LISTED.runs),
 	];
-	return { text: lines.join("\n"), marks: inserted.length + deleted.length + noted.length };
+	return { text: lines.join("\n"), comments: noted, marks: inserted.length + deleted.length + noted.length };
 }
 
 /** A Word file's text as numbered paragraphs and tables, and its tracked changes, comments and formatting. */
@@ -109,6 +111,7 @@ export function readDocx(bytes: Uint8Array): WordFile {
 	return {
 		units: textUnits(bodyLines(body).join("\n"), "paragraph lines", 80),
 		formatting: found.text,
+		comments: found.comments,
 		marks: found.marks,
 	};
 }

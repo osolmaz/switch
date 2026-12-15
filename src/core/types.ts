@@ -136,6 +136,23 @@ export interface Decider {
 	decide(request: DecisionRequest): Promise<DecisionResult>;
 }
 
+export interface SessionRunOptions {
+	/** Limits for the child session; defaults to the parent's limits. */
+	readonly limits?: Limits;
+}
+
+/**
+ * Shared runtime passed to sessions so any state machine or session domain can spawn named child sessions under the
+ * same decider, concurrency limit, trace tree and replay store.
+ */
+export interface SessionContext {
+	run<S extends JsonObject>(
+		name: string,
+		machine: StateMachine<S>,
+		options?: SessionRunOptions,
+	): Promise<RunResult<S>>;
+}
+
 /**
  * One case as a state machine: the interface between a domain and switch. The case's fixed data stays inside the
  * functions, and a state is JSON, so that the trace can keep every one.
@@ -145,8 +162,8 @@ export interface StateMachine<S extends JsonObject> {
 	initial(): Promise<S>;
 	/** The question function: the questions that the model must answer in a state, by id. Nothing to ask ends the run. */
 	questions(state: S): Questions;
-	/** The transition function: the next state, from the state and the model's answer to each of its questions. */
-	transition(state: S, answers: Answers): Promise<S>;
+	/** The transition function: the next state, from the state, the model's answers and the optional session context. */
+	transition(state: S, answers: Answers, session?: SessionContext): Promise<S>;
 	/**
 	 * What the model reads in a state, in at most `tokens` tokens as `estimateTokens` counts them at `charsPerToken`;
 	 * the state as it is by default.
@@ -216,4 +233,18 @@ export interface Domain<S extends JsonObject> {
 	load(folder: string): Promise<StateMachine<S>>;
 	/** How the case ended in the domain's own terms, from the run's result and its last state; none when it is missing. */
 	outcome?(result: RunResult<S>): JsonObject;
+}
+
+/** A domain whose case orchestrates sessions directly through `SessionContext` instead of one top-level state machine. */
+export interface SessionDomain {
+	/** The name and the version go into the trace and the run's record. */
+	readonly name: string;
+	readonly version: string;
+	readonly limits: Limits;
+	/** The domain's own definition, such as a file it was set up from; by default, its limits. */
+	readonly definition?: Definition;
+	/** The case id in a case folder, read without loading the whole case. */
+	caseId(folder: string): Promise<string>;
+	/** Runs the case by spawning child sessions through `session` and returns the case's JSON outcome. */
+	run(folder: string, session: SessionContext): Promise<JsonObject>;
 }
