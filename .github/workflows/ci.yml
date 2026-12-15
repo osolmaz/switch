@@ -24,7 +24,7 @@ jobs:
       - name: Install the programs the rubric-judge example's ingestion uses
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils netpbm
-          libreoffice-writer libreoffice-impress
+          libreoffice-writer libreoffice-impress libreoffice-calc
       - run: pnpm install --frozen-lockfile
       - run: pnpm format
       - run: pnpm lint
