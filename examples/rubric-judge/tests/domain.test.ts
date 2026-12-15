@@ -294,15 +294,29 @@ describe("judge definitions", () => {
 		expect(() => judgeOf({ ...definition, limits: { ...definition.limits, choices: 1 } })).toThrow();
 	});
 
-	it("come as a general default, which names no field of work, and the legal judges, with the same questions", async () => {
+	it("come as domain-agnostic presets with the same questions", async () => {
 		expect(definition.name).toBe("general");
-		expect(JSON.stringify(definition)).not.toMatch(/legal|law|contract/i);
 		const judges = new URL("../judges/", import.meta.url);
-		for (const name of ["legal", "legal-qualifiers"]) {
-			const legal = await loadJudge(fileURLToPath(new URL(`${name}.json`, judges)));
-			expect(legal.definition).toMatchObject({ name, domain: "rubric-judge", questions: definition.questions });
-			expect(legal.definition.texts.process).toContain("a legal task");
+		for (const name of ["general", "general-by-item", "answer-only-by-item"]) {
+			const loaded = await loadJudge(fileURLToPath(new URL(`${name}.json`, judges)));
+			expect(loaded.definition).toMatchObject({ name, domain: "rubric-judge", questions: definition.questions });
+			expect(JSON.stringify(loaded.definition)).not.toMatch(/legal|law|contract/i);
 		}
+		const answerOnly = await loadJudge(fileURLToPath(new URL("answer-only-by-item.json", judges)));
+		expect(answerOnly.definition.scope).toBe("item");
+		expect(answerOnly.definition.documents).toBe(false);
+	});
+
+	it("excludes all task documents from choices and views when documents is false", async () => {
+		const answerOnly = { ...definition, scope: "item" as const, documents: false };
+		const machine = judgeMachine(answerOnly, folderOf(judgeCase()));
+		const initial = await machine.initial();
+		const questions = machine.questions(initial);
+		const renderedView = await machine.view?.(initial, 100_000, 4);
+		const rendered = JSON.stringify({ questions, state: renderedView?.decisionState });
+		expect(rendered).not.toContain("documents/lease.pdf");
+		expect(rendered).not.toContain("documents/contract.docx");
+		expect(rendered).not.toContain("Compare ");
 	});
 });
 

@@ -31,6 +31,11 @@ export const judgeSchema = z
 		 * no request about an item shows the others. Absent means `rubric`, which keeps the hash of a judge without it.
 		 */
 		scope: z.enum(["rubric", "item"]).exactOptional(),
+		/**
+		 * Whether the judge may read the case's task documents (`role: "document"`). Absent means `true`, which keeps the
+		 * hash of a judge without it. When `false`, only submitted answer files (`role: "answer"`) are visible.
+		 */
+		documents: z.boolean().exactOptional(),
 		limits: z
 			.object({
 				steps: z.number().int().positive(),
