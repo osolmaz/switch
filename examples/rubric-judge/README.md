@@ -97,14 +97,15 @@ sudo apt install poppler-utils libreoffice-writer libreoffice-impress libreoffic
 
 `ingest` reads each file's text with a reader of its own format, and lays the file out as pages when it has pages:
 
-| Format              | Text                                                                           | Pages                        |
-| ------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| PDF                 | each page's text layer                                                         | the PDF's own                |
-| Word `.docx`        | numbered paragraphs with styles, tables, tracked changes, comments, formatting | as LibreOffice lays them out |
-| Word `.doc`         | LibreOffice's plain text                                                       | as LibreOffice lays them out |
-| PowerPoint `.pptx`  | each slide's text                                                              | as LibreOffice lays them out |
-| Excel, email, text  | rows, headers and body, lines                                                  | none                         |
-| PNG, JPEG, GIF, PPM | none                                                                           | the image itself             |
+| Format                | Text                                                                                                    | Pages                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| PDF                   | each page's text layer                                                                                  | the PDF's own                |
+| Word `.docx`          | paragraphs, styles, tables, unified-diff tracked changes, footnotes/endnotes, headers/footers, comments | as LibreOffice lays them out |
+| Word `.doc`           | LibreOffice's plain text                                                                                | as LibreOffice lays them out |
+| PowerPoint `.pptx`    | each slide's text and speaker notes                                                                     | as LibreOffice lays them out |
+| Excel `.xlsx`/`.xlsm` | rows (with lazy LibreOffice Calc recalculation of uncached formulas) and formula-error audit            | none                         |
+| Email, Markdown, text | headers and body, lines (with Markdown structure summary in `formatting`)                               | none                         |
+| PNG, JPEG, GIF, PPM   | none                                                                                                    | the image itself             |
 
 Every page gets an image, with no side longer than 1,568 pixels, up to 300 pages a file; the case lists the pages past
 the limit, and any it could not render, in the file's `warnings`. Each part of a file's text records the pages that

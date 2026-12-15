@@ -131,9 +131,19 @@ async function officeFile(read: OfficeText, bytes: Uint8Array, format: OfficeFor
 	return { ...read, units, pages, warnings };
 }
 
+function markdownFormatting(text: string): string {
+	const headings = (text.match(/^#{1,6}\s+\S/gm) ?? []).length;
+	const tables = (text.match(/^\|.+\|\s*\n\|[\s:|-]+\|/gm) ?? []).length;
+	const boldSpans = (text.match(/\*\*[^*\n]+\*\*|__[^_\n]+__/g) ?? []).length;
+	const listItems = (text.match(/^[ \t]*(?:[-*+]|\d+[.)])\s+\S/gm) ?? []).length;
+	return `Headings: ${String(headings)}; tables: ${String(tables)}; bold spans: ${String(boldSpans)}; list items: ${String(listItems)}.`;
+}
+
 function text(extension: string, bytes: Uint8Array): Extracted {
 	const decoded = new TextDecoder().decode(bytes);
-	return plain("text", textUnits(extension === "html" || extension === "htm" ? htmlText(decoded) : decoded));
+	const body = extension === "html" || extension === "htm" ? htmlText(decoded) : decoded;
+	const formatting = extension === "md" ? markdownFormatting(decoded) : null;
+	return { ...plain("text", textUnits(body)), formatting };
 }
 
 async function image(extension: string, bytes: Uint8Array, tools: Tools): Promise<Extracted> {
@@ -180,6 +190,7 @@ const READERS: Readonly<Record<string, (bytes: Uint8Array, tools: Tools) => Prom
 	pdf,
 	docx,
 	xlsx,
+	xlsm: xlsx,
 	pptx: (bytes, tools) =>
 		officeFile({ format: "slides", units: readPptx(bytes), formatting: null, marks: 0 }, bytes, "pptx", tools),
 	eml: async (bytes) => plain("email", await readEmail(bytes)),
