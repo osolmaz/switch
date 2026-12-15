@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -32,6 +32,8 @@ export interface Tools {
 	toPdf(file: Uint8Array, format: OfficeFormat): Promise<Uint8Array>;
 	/** The text of a legacy .doc file. */
 	docText(doc: Uint8Array): Promise<string>;
+	/** Recalculates uncached formula values in an `.xlsx` workbook with LibreOffice Calc. */
+	recalculateXlsx?(xlsx: Uint8Array): Promise<Uint8Array>;
 	/** The version of each program that lays out or renders pages, for the case's record. */
 	versions(): Promise<Record<string, string>>;
 	/**
@@ -75,14 +77,16 @@ const OFFICE_TIMEOUT_MS = 180_000;
  * LibreOffice exits without an error when it cannot read a file, so a missing output is the error.
  */
 async function office(folder: string, extension: string, target: string): Promise<Buffer> {
+	const outDir = join(folder, "out");
+	await mkdir(outDir, { recursive: true });
 	const profile = `-env:UserInstallation=file://${join(folder, "profile")}`;
 	const { stderr } = await run(
 		"soffice",
-		[profile, "--headless", "--convert-to", target, "--outdir", folder, `in.${extension}`],
+		[profile, "--headless", "--convert-to", target, "--outdir", outDir, `in.${extension}`],
 		{ cwd: folder, timeout: OFFICE_TIMEOUT_MS },
 	);
 	try {
-		return await readFile(join(folder, `in.${target.split(":")[0] ?? target}`));
+		return await readFile(join(outDir, `in.${target.split(":")[0] ?? target}`));
 	} catch {
 		throw new Error(`LibreOffice could not convert the file: ${stderr.trim() || "it wrote no output"}`);
 	}
@@ -128,6 +132,11 @@ export const systemTools: Tools = {
 		inTemporaryFolder(async (folder) => {
 			await writeFile(join(folder, "in.doc"), doc);
 			return (await office(folder, "doc", "txt:Text")).toString("utf8");
+		}),
+	recalculateXlsx: (xlsx) =>
+		inTemporaryFolder(async (folder) => {
+			await writeFile(join(folder, "in.xlsx"), xlsx);
+			return new Uint8Array(await office(folder, "xlsx", "xlsx"));
 		}),
 	versions: async () => ({
 		pdftoppm: await versionOf("pdftoppm", "-v"),

@@ -13,9 +13,9 @@ import { hasTextLayer, readPdf } from "../src/ingest/pdf.ts";
 import { readPptx } from "../src/ingest/pptx.ts";
 import { pnmSize, systemTools, type Tools } from "../src/ingest/tools.ts";
 import { countWords, htmlText, textUnits } from "../src/ingest/units.ts";
-import { readXlsx } from "../src/ingest/xlsx.ts";
+import { hasUncachedFormulas, inspectXlsx, readXlsx } from "../src/ingest/xlsx.ts";
 import { loadCase } from "../src/load.ts";
-import { docxBytes, emailBytes, pdfBytes, pptxBytes, xlsxBytes, zip } from "./helpers/office.ts";
+import { docxBytes, emailBytes, pdfBytes, pptxBytes, xlsxBytes, xlsxFormulaBytes, zip } from "./helpers/office.ts";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
 /** The text of the Word file of `docxBytes`, laid out on two pages. */
@@ -99,6 +99,47 @@ describe("spreadsheet", () => {
 		const long = units.filter((unit) => unit.label.startsWith("sheet Long"));
 		expect(long[0]?.label).toBe("sheet Long rows 1-120");
 		expect(long.at(-1)?.text.endsWith("[more rows not shown]")).toBe(true);
+	});
+
+	it("detects uncached formulas, falls back to formula text and audits formula errors", () => {
+		expect(hasUncachedFormulas(xlsxBytes())).toBe(false);
+		expect(hasUncachedFormulas(xlsxFormulaBytes())).toBe(true);
+		expect(hasUncachedFormulas(xlsxFormulaBytes({ cached: "35" }))).toBe(false);
+
+		const uncached = inspectXlsx(xlsxFormulaBytes());
+		expect(uncached.units[0]?.text).toContain("row 3: =SUM(A1:A2)");
+		expect(uncached.formatting).toContain("Formulas: 1; formula errors: 0.");
+		expect(uncached.marks).toBe(0);
+
+		const withError = inspectXlsx(xlsxFormulaBytes({ cached: "35", error: true }));
+		expect(withError.marks).toBe(1);
+		expect(withError.formatting).toContain("Calc!A4: #DIV/0!");
+	});
+
+	it("recalculates uncached formulas lazily through tools and records a warning on failure", async () => {
+		let calls = 0;
+		const withCalc: Tools = {
+			...tools,
+			recalculateXlsx: () => {
+				calls += 1;
+				return Promise.resolve(xlsxFormulaBytes({ cached: "35" }));
+			},
+		};
+		await extractFile("plain.xlsx", xlsxBytes(), withCalc);
+		expect(calls).toBe(0);
+
+		const recalced = await extractFile("calc.xlsx", xlsxFormulaBytes(), withCalc);
+		expect(calls).toBe(1);
+		expect(recalced.units[0]?.text).toContain("row 3: 35");
+		expect(recalced.warnings).toEqual([]);
+
+		const failingCalc: Tools = {
+			...tools,
+			recalculateXlsx: () => Promise.reject(new Error("no calc")),
+		};
+		const fallback = await extractFile("calc.xlsx", xlsxFormulaBytes(), failingCalc);
+		expect(fallback.units[0]?.text).toContain("row 3: =SUM(A1:A2)");
+		expect(fallback.warnings).toEqual(["spreadsheet formulas could not be recalculated: Error: no calc"]);
 	});
 });
 
@@ -247,6 +288,14 @@ describe("systemTools pages", () => {
 		expect(versions["soffice"]).toMatch(/\d+\.\d+/);
 		const brokenArchive = strToU8("PK\u0003\u0004 not a whole archive");
 		await expect(systemTools.toPdf(brokenArchive, "pptx")).rejects.toThrow("LibreOffice could not convert the file");
+	}, 60_000);
+
+	it("recalculates uncached .xlsx formulas with LibreOffice Calc", async () => {
+		const recalced = await systemTools.recalculateXlsx?.(xlsxFormulaBytes());
+		expect(recalced).toBeDefined();
+		if (recalced === undefined) return;
+		expect(hasUncachedFormulas(recalced)).toBe(false);
+		expect(readXlsx(recalced)[0]?.text).toContain("row 3: 35");
 	}, 60_000);
 });
 

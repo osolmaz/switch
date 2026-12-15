@@ -81,14 +81,14 @@ says. `ingest` also calls three programs, which must be on the `PATH`. It calls 
 it:
 
 - Poppler's `pdftoppm` renders every page of a PDF as an image.
-- LibreOffice's `soffice` lays Word (`.docx`, `.doc`) and PowerPoint (`.pptx`) files out as pages, and reads the text of
-  old `.doc` files.
+- LibreOffice's `soffice` lays Word (`.docx`, `.doc`) and PowerPoint (`.pptx`) files out as pages, reads the text of
+  old `.doc` files, and recalculates uncached `.xlsx` spreadsheet formulas.
 - Netpbm decodes and scales images with `pngtopnm`, `jpegtopnm`, `giftopnm`, `pamscale` and `pnmtopng`.
 
 On Debian or Ubuntu:
 
 ```bash
-sudo apt install poppler-utils libreoffice-writer libreoffice-impress netpbm
+sudo apt install poppler-utils libreoffice-writer libreoffice-impress libreoffice-calc netpbm
 ```
 
 `run` and the other commands read case folders that `ingest` already made, so they need none of these programs.

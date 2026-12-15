@@ -6,7 +6,7 @@ import { hasTextLayer, readPdf } from "./pdf.ts";
 import { readPptx } from "./pptx.ts";
 import type { FittedImage, ImageFormat, OfficeFormat, Tools } from "./tools.ts";
 import { htmlText, textUnits } from "./units.ts";
-import { readXlsx } from "./xlsx.ts";
+import { hasUncachedFormulas, inspectXlsx } from "./xlsx.ts";
 
 /** One page of a file as laid out, with its image when it could be made. */
 export interface ExtractedPage {
@@ -155,10 +155,31 @@ function docx(bytes: Uint8Array, tools: Tools): Promise<Extracted> {
 	return officeFile(read, bytes, "docx", tools);
 }
 
+async function xlsx(bytes: Uint8Array, tools: Tools): Promise<Extracted> {
+	let active = bytes;
+	const warnings: string[] = [];
+	if (hasUncachedFormulas(bytes) && tools.recalculateXlsx !== undefined) {
+		try {
+			active = await tools.recalculateXlsx(bytes);
+		} catch (error: unknown) {
+			warnings.push(`spreadsheet formulas could not be recalculated: ${errorText(error)}`);
+		}
+	}
+	const sheet = inspectXlsx(active);
+	return {
+		format: "sheet",
+		units: withoutPages(sheet.units),
+		pages: [],
+		formatting: sheet.formatting,
+		marks: sheet.marks,
+		warnings,
+	};
+}
+
 const READERS: Readonly<Record<string, (bytes: Uint8Array, tools: Tools) => Promise<Extracted>>> = {
 	pdf,
 	docx,
-	xlsx: (bytes) => Promise.resolve(plain("sheet", readXlsx(bytes))),
+	xlsx,
 	pptx: (bytes, tools) =>
 		officeFile({ format: "slides", units: readPptx(bytes), formatting: null, marks: 0 }, bytes, "pptx", tools),
 	eml: async (bytes) => plain("email", await readEmail(bytes)),
