@@ -108,7 +108,10 @@ const passesOf = (definition: JudgeDefinition, judgeCase: JudgeCase): Pass[] =>
  * under another judge, with another limit, asks only the checks again.
  */
 export function judgeMachine(definition: JudgeDefinition, folder: CaseFolder): StateMachine<JudgeState> {
-	const judgeCase = folder.case;
+	const judgeCase =
+		definition.documents === false
+			? { ...folder.case, files: folder.case.files.filter((file) => file.role === "answer") }
+			: folder.case;
 	const passes = passesOf(definition, judgeCase);
 	const [first] = passes;
 	if (first === undefined) throw new Error(`case ${judgeCase.id} has no rubric items`);

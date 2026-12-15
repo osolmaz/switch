@@ -7,15 +7,15 @@ contradicts any requirement. An item passes when both checks pass.
 
 The texts that tell the model what the task is and how to judge it are in a judge file, with the questions and the
 limits. The judge file is this domain's definition, so a variant of the judge is another file passed with `--judge`.
-The texts of the steps, such as each choice's text, are in the code, and come with the domain's version. Four judge
-files come with the example:
+The texts of the steps, such as each choice's text, are in the code, and come with the domain's version. Three
+domain-agnostic judge files come with the example:
 
-- [`judges/general.json`](judges/general.json), the default, names no field of work.
-- [`judges/legal.json`](judges/legal.json) is the same judge for legal tasks. Its texts are those of the judge that
-  this example had when it graded legal tasks only, so its scores compare with that judge's.
-- [`judges/legal-qualifiers.json`](judges/legal-qualifiers.json) adds a rule on the conditions that most legal rubric
-  items turn on, such as "despite" or "unless".
-- [`judges/legal-by-item.json`](judges/legal-by-item.json) is the legal judge of item scope.
+- [`judges/general.json`](judges/general.json), the default, grades every rubric item in one pass with access to both
+  the answer and the task's documents.
+- [`judges/general-by-item.json`](judges/general-by-item.json) is the same judge with item scope (one pass per rubric
+  item).
+- [`judges/answer-only-by-item.json`](judges/answer-only-by-item.json) uses item scope with `"documents": false`,
+  grading strictly from the request, the rubric, and the submitted answer files alone (never reading `documents/`).
 
 A judge file's `scope` says what one pass of gathering and checks covers. With `rubric`, or no `scope`, one pass
 gathers evidence for every rubric item and then checks them all in one request. With `item`, the run makes one pass for
@@ -25,7 +25,9 @@ item, so no verdict can depend on the other items or their order. It takes about
 times the gathering steps of a pass, so a lower `steps` limit keeps it cheaper. The outcome, the scores and the labels
 are the same in both scopes. A fork from a state of one scope under a judge of the other is not supported.
 
-All labelled cases so far are legal tasks, so a score of the general judge says how it does on legal tasks only.
+A judge file's `documents` flag (absent means `true`) controls whether `role: "document"` files from `documents/` are
+visible to the judge. Setting `"documents": false` filters the case to `role: "answer"` files before building any
+gathering choices or views, even when a pre-ingested case folder contains task documents.
 
 The example uses switch only by its package name, `@osolmaz/switch`, as a project outside switch would. Its program
 adds the [viewer](../../viewer/README.md)'s `view` and three commands of its own to switch's `run` and `replay`:
@@ -129,8 +131,8 @@ by each rubric item's category. `compare` scores runs side by side on the cases 
 
 ```bash
 examples/rubric-judge/src/main.ts run --set sets/quick.json --out results
-examples/rubric-judge/src/main.ts run --set sets/quick.json --out results-legal --judge examples/rubric-judge/judges/legal.json
-examples/rubric-judge/src/main.ts compare results results-legal --set sets/quick.json
+examples/rubric-judge/src/main.ts run --set sets/quick.json --out results-by-item --judge examples/rubric-judge/judges/general-by-item.json
+examples/rubric-judge/src/main.ts compare results results-by-item --set sets/quick.json
 ```
 
 ## Verdicts
