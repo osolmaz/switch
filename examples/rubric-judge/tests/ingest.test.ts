@@ -72,6 +72,17 @@ describe("text", () => {
 		expect(units[1]?.text).toBe(diff);
 	});
 
+	it("splits few-line dense blocks (such as wide Word tables) by maxChars", () => {
+		const rows = Array.from({ length: 6 }, (_, index) => `row ${String(index + 1)}: ${"x".repeat(900)}`);
+		const units = blockUnits(rows, "paragraph lines", 80, 2000);
+		expect(units.map((unit) => unit.label)).toEqual([
+			"paragraph lines 1-2",
+			"paragraph lines 3-4",
+			"paragraph lines 5-6",
+		]);
+		expect(units.every((unit) => unit.text.length <= 2000)).toBe(true);
+	});
+
 	it("keeps an HTML page's visible text and decodes entities", () => {
 		expect(htmlText("<style>p{}</style><p>A &amp; B&nbsp;&#67;&#x44;</p><br/>&unknown;")).toBe(
 			" A & B CD\n\n&unknown;",

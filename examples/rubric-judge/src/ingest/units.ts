@@ -16,30 +16,49 @@ function lineCount(text: string): number {
 	return text.split("\n").length;
 }
 
+function wouldOverflow(
+	currentCount: number,
+	currentLines: number,
+	currentChars: number,
+	block: string,
+	maxLines: number,
+	maxChars: number,
+): boolean {
+	if (currentCount === 0) return false;
+	return currentLines + lineCount(block) > maxLines || currentChars + 1 + block.length > maxChars;
+}
+
+function fitsInSingleUnit(blocks: readonly string[], maxLines: number, maxChars: number): UnitText | null {
+	const joined = blocks.join("\n");
+	return lineCount(joined) <= maxLines && joined.length <= maxChars ? { label: "all", text: joined } : null;
+}
+
 /**
- * Groups complete blocks into units of up to `maxLines` lines without ever splitting a multi-line block (such as a
- * fenced diff block) across two units.
+ * Groups complete blocks into units of up to `maxLines` lines and `maxChars` characters without ever splitting a
+ * multi-line block (such as a fenced diff block) across two units.
  */
-export function blockUnits(blocks: readonly string[], label = "lines", maxLines = 80): UnitText[] {
+export function blockUnits(blocks: readonly string[], label = "lines", maxLines = 80, maxChars = 4000): UnitText[] {
 	const nonEmpty = blocks.filter((block) => block.trim() !== "");
-	const totalLines = nonEmpty.reduce((sum, block) => sum + lineCount(block), 0);
-	if (totalLines <= maxLines) return [{ label: "all", text: nonEmpty.join("\n") }];
+	const single = fitsInSingleUnit(nonEmpty, maxLines, maxChars);
+	if (single !== null) return [single];
 	const units: UnitText[] = [];
 	let startLine = 1;
 	let current: string[] = [];
 	let currentLines = 0;
+	let currentChars = 0;
 	const flush = (): void => {
 		const endLine = startLine + currentLines - 1;
 		units.push({ label: `${label} ${String(startLine)}-${String(endLine)}`, text: current.join("\n") });
 		startLine = endLine + 1;
 		current = [];
 		currentLines = 0;
+		currentChars = 0;
 	};
 	for (const block of nonEmpty) {
-		const lines = lineCount(block);
-		if (current.length > 0 && currentLines + lines > maxLines) flush();
+		if (wouldOverflow(current.length, currentLines, currentChars, block, maxLines, maxChars)) flush();
+		currentChars += block.length + Number(current.length > 0);
 		current.push(block);
-		currentLines += lines;
+		currentLines += lineCount(block);
 	}
 	if (current.length > 0) flush();
 	return units;
