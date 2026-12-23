@@ -23,9 +23,7 @@ import { file, folderOf, judgeCase } from "./helpers/cases.ts";
 
 const judge = await loadJudge(DEFAULT_JUDGE);
 const itemJudgePath = fileURLToPath(new URL("../judges/answer-only-by-item.json", import.meta.url));
-const chunkedJudgePath = fileURLToPath(new URL("../judges/answer-only-chunked-16k.json", import.meta.url));
 const answerOnly = (await loadJudge(itemJudgePath)).definition;
-const answerOnlyChunked = (await loadJudge(chunkedJudgePath)).definition;
 
 describe("file selection, parts and unit chunking", () => {
 	it("matches files by full path, relative path, basename or stem", () => {
@@ -141,8 +139,8 @@ describe("runRubricCase with checks, rules and chunking", () => {
 		// Conditional "then" check and missing-file check must never call the model.
 		expect(called).not.toContain("explains-tax");
 		expect(called).not.toContain("sheet-check");
-		expect(answerOnlyChunked.chunking).toEqual({ maxChars: 16000, overlapUnits: 1 });
-		expect(answerOnlyChunked.documents).toBe(false);
+		expect(answerOnly.chunking).toEqual({ maxChars: 16000, overlapUnits: 1 });
+		expect(answerOnly.documents).toBe(false);
 	});
 
 	it("runs exploring sub-checks when chunking is unset and fails immediately on absent comments", async () => {
@@ -170,8 +168,9 @@ describe("runRubricCase with checks, rules and chunking", () => {
 				},
 			],
 		});
+		const noChunking: JudgeDefinition = { ...judge.definition, scope: "item", documents: false };
 		const ctx = createSessionContext({ domain: rubricJudge(judge), decider, caseId: testCase.id });
-		const outcome = await runRubricCase(answerOnly, folderOf(testCase), ctx.session);
+		const outcome = await runRubricCase(noChunking, folderOf(testCase), ctx.session);
 		expect(outcome).toEqual({
 			verdicts: { E1: 1, E2: 0 },
 			checks: { E1: { "explore-q": 0.85 }, E2: { "no-comments": 0 } },

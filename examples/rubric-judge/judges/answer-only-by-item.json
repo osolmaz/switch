@@ -3,6 +3,10 @@
 	"domain": "rubric-judge",
 	"scope": "item",
 	"documents": false,
+	"chunking": {
+		"maxChars": 16000,
+		"overlapUnits": 1
+	},
 	"limits": {
 		"steps": 8,
 		"choices": 30,
